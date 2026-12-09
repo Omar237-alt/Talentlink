@@ -11,17 +11,29 @@
       margin-bottom: 12px; font-size: 16px; border-radius: 10px; }
     input { border: 1px solid #64748B; }
     button { border: 0; background: #1D4ED8; color: white; }
+    .secondaire { background: white; color: #1D4ED8; border: 1px solid #1D4ED8; }
   </style>
 </head>
 <body>
   <h1>TalentLink</h1>
-  <h2>Montre ce que tu sais faire</h2>
-  <form id="formulaire">
-    <input id="nom" type="text" placeholder="Ton nom" required>
-    <input id="email" type="email" placeholder="Ton e-mail" required>
-    <input id="motdepasse" type="password" placeholder="Mot de passe (8 caractères minimum)" minlength="8" required>
-    <button>Créer mon compte</button>
-  </form>
+
+  <div id="visiteur">
+    <h2>Montre ce que tu sais faire</h2>
+    <form id="formulaire">
+      <input id="nom" type="text" placeholder="Ton nom" required>
+      <input id="email" type="email" placeholder="Ton e-mail" required>
+      <input id="motdepasse" type="password" placeholder="Mot de passe (8 caractères minimum)" minlength="8" required>
+      <button id="valider">Créer mon compte</button>
+    </form>
+    <button id="changer" class="secondaire">J'ai déjà un compte</button>
+  </div>
+
+  <div id="accueil" hidden>
+    <h2 id="bienvenue"></h2>
+    <p>Bientôt, tu pourras publier ton travail ici.</p>
+    <button id="sortir" class="secondaire">Se déconnecter</button>
+  </div>
+
   <p id="message"></p>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -30,22 +42,42 @@
       "https://deeztzvtvieiyamqhgxk.supabase.co",
       "sb_publishable_IdLq0lzBWn-ocJ0zzQwiFg_hkmKNOee"
     );
-    const message = document.getElementById("message");
+    const $ = (id) => document.getElementById(id);
+    let connexion = false;
 
-    document.getElementById("formulaire").addEventListener("submit", async (e) => {
+    $("changer").onclick = () => {
+      connexion = !connexion;
+      $("nom").hidden = connexion;
+      $("nom").required = !connexion;
+      $("valider").textContent = connexion ? "Se connecter" : "Créer mon compte";
+      $("changer").textContent = connexion ? "Créer un nouveau compte" : "J'ai déjà un compte";
+      $("message").textContent = "";
+    };
+
+    $("formulaire").onsubmit = async (e) => {
       e.preventDefault();
-      message.textContent = "Patiente...";
-      const { error } = await client.auth.signUp({
-        email: document.getElementById("email").value,
-        password: document.getElementById("motdepasse").value,
-        options: {
-          data: { nom: document.getElementById("nom").value },
-          emailRedirectTo: "https://omar237-alt.github.io/Talentlink/"
-        }
-      });
-      message.textContent = error
-        ? "Erreur : " + error.message
-        : "Demande envoyée ! Vérifie ton e-mail pour confirmer.";
+      $("message").textContent = "Patiente...";
+      const email = $("email").value;
+      const password = $("motdepasse").value;
+      const { error } = connexion
+        ? await client.auth.signInWithPassword({ email, password })
+        : await client.auth.signUp({ email, password, options: {
+            data: { nom: $("nom").value },
+            emailRedirectTo: "https://omar237-alt.github.io/Talentlink/"
+          }});
+      if (error) $("message").textContent = "Erreur : " + error.message;
+      else $("message").textContent = connexion ? "" : "Vérifie ton e-mail pour confirmer.";
+    };
+
+    $("sortir").onclick = () => client.auth.signOut();
+
+    client.auth.onAuthStateChange((evenement, session) => {
+      $("visiteur").hidden = !!session;
+      $("accueil").hidden = !session;
+      if (session) {
+        $("bienvenue").textContent = "Bienvenue " + (session.user.user_metadata.nom || "") + " !";
+        $("message").textContent = "";
+      }
     });
   </script>
 </body>
