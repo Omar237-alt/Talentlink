@@ -11,10 +11,12 @@
       margin-bottom: 12px; font-size: 16px; border-radius: 10px; font-family: inherit; }
     input, textarea { border: 1px solid #64748B; }
     button { border: 0; background: #1D4ED8; color: white; }
+    button:disabled { opacity: 0.6; }
     .secondaire { background: white; color: #1D4ED8; border: 1px solid #1D4ED8; }
     .carte { border: 1px solid #CBD5E1; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
     .carte b { color: #1D4ED8; }
     .carte small { color: #475569; display: block; margin-bottom: 6px; }
+    .carte img { width: 100%; border-radius: 10px; margin-top: 10px; }
     .carte button { width: auto; padding: 8px 14px; margin: 8px 0 0; font-size: 14px; }
   </style>
 </head>
@@ -36,7 +38,8 @@
     <h2 id="bienvenue"></h2>
     <form id="formpub">
       <textarea id="texte" rows="3" maxlength="1000" placeholder="Parle de ton travail..." required></textarea>
-      <button>Publier</button>
+      <input id="photo" type="file" accept="image/*">
+      <button id="boutonpub">Publier</button>
     </form>
     <div id="liste"></div>
     <button id="sortir" class="secondaire">Se déconnecter</button>
@@ -80,6 +83,25 @@
 
     $("sortir").onclick = () => client.auth.signOut();
 
+    function reduire(fichier) {
+      return new Promise((ok, ko) => {
+        const img = new Image();
+        const url = URL.createObjectURL(fichier);
+        img.onload = () => {
+          const max = 1000;
+          const r = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * r);
+          c.height = Math.round(img.height * r);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          c.toBlob((b) => b ? ok(b) : ko(new Error("Photo illisible")), "image/jpeg", 0.7);
+        };
+        img.onerror = () => ko(new Error("Photo illisible"));
+        img.src = url;
+      });
+    }
+
     async function charger() {
       const { data, error } = await client.from("publications")
         .select("*").order("cree_le", { ascending: false }).limit(50);
@@ -95,12 +117,22 @@
         const texte = document.createElement("div");
         texte.textContent = p.texte;
         carte.append(nom, date, texte);
+        if (p.image_url) {
+          const img = document.createElement("img");
+          img.src = p.image_url;
+          img.loading = "lazy";
+          img.alt = "Photo de " + p.auteur_nom;
+          carte.append(img);
+        }
         if (utilisateur && p.auteur_id === utilisateur.id) {
           const b = document.createElement("button");
           b.className = "secondaire";
           b.textContent = "Supprimer";
           b.onclick = async () => {
             await client.from("publications").delete().eq("id", p.id);
+            if (p.image_url && p.image_url.includes("/photos/")) {
+              await client.storage.from("photos").remove([p.image_url.split("/photos/")[1]]);
+            }
             charger();
           };
           carte.append(b);
@@ -111,14 +143,33 @@
 
     $("formpub").onsubmit = async (e) => {
       e.preventDefault();
-      const { error } = await client.from("publications").insert({
-        texte: $("texte").value,
-        auteur_nom: utilisateur.user_metadata.nom || "Anonyme"
-      });
-      if (error) { $("message").textContent = "Erreur : " + error.message; return; }
-      $("texte").value = "";
-      $("message").textContent = "";
-      charger();
+      $("boutonpub").disabled = true;
+      $("message").textContent = "Envoi en cours...";
+      try {
+        let image_url = null;
+        const fichier = $("photo").files[0];
+        if (fichier) {
+          const blob = await reduire(fichier);
+          const chemin = utilisateur.id + "/" + Date.now() + ".jpg";
+          const { error: errEnvoi } = await client.storage.from("photos")
+            .upload(chemin, blob, { contentType: "image/jpeg" });
+          if (errEnvoi) throw errEnvoi;
+          image_url = client.storage.from("photos").getPublicUrl(chemin).data.publicUrl;
+        }
+        const { error } = await client.from("publications").insert({
+          texte: $("texte").value,
+          auteur_nom: utilisateur.user_metadata.nom || "Anonyme",
+          image_url
+        });
+        if (error) throw error;
+        $("texte").value = "";
+        $("photo").value = "";
+        $("message").textContent = "";
+        charger();
+      } catch (err) {
+        $("message").textContent = "Erreur : " + err.message;
+      }
+      $("boutonpub").disabled = false;
     };
 
     client.auth.onAuthStateChange((evenement, session) => {
