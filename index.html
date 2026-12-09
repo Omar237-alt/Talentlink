@@ -7,11 +7,15 @@
   <style>
     body { font-family: sans-serif; margin: 0; padding: 24px; color: #14213D; }
     h1 { color: #1D4ED8; }
-    input, button { width: 100%; box-sizing: border-box; padding: 14px;
-      margin-bottom: 12px; font-size: 16px; border-radius: 10px; }
-    input { border: 1px solid #64748B; }
+    input, button, textarea { width: 100%; box-sizing: border-box; padding: 14px;
+      margin-bottom: 12px; font-size: 16px; border-radius: 10px; font-family: inherit; }
+    input, textarea { border: 1px solid #64748B; }
     button { border: 0; background: #1D4ED8; color: white; }
     .secondaire { background: white; color: #1D4ED8; border: 1px solid #1D4ED8; }
+    .carte { border: 1px solid #CBD5E1; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .carte b { color: #1D4ED8; }
+    .carte small { color: #475569; display: block; margin-bottom: 6px; }
+    .carte button { width: auto; padding: 8px 14px; margin: 8px 0 0; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -30,7 +34,11 @@
 
   <div id="accueil" hidden>
     <h2 id="bienvenue"></h2>
-    <p>Bientôt, tu pourras publier ton travail ici.</p>
+    <form id="formpub">
+      <textarea id="texte" rows="3" maxlength="1000" placeholder="Parle de ton travail..." required></textarea>
+      <button>Publier</button>
+    </form>
+    <div id="liste"></div>
     <button id="sortir" class="secondaire">Se déconnecter</button>
   </div>
 
@@ -44,6 +52,7 @@
     );
     const $ = (id) => document.getElementById(id);
     let connexion = false;
+    let utilisateur = null;
 
     $("changer").onclick = () => {
       connexion = !connexion;
@@ -71,14 +80,57 @@
 
     $("sortir").onclick = () => client.auth.signOut();
 
+    async function charger() {
+      const { data, error } = await client.from("publications")
+        .select("*").order("cree_le", { ascending: false }).limit(50);
+      if (error) { $("message").textContent = "Erreur : " + error.message; return; }
+      $("liste").textContent = "";
+      data.forEach((p) => {
+        const carte = document.createElement("div");
+        carte.className = "carte";
+        const nom = document.createElement("b");
+        nom.textContent = p.auteur_nom;
+        const date = document.createElement("small");
+        date.textContent = new Date(p.cree_le).toLocaleString("fr-FR");
+        const texte = document.createElement("div");
+        texte.textContent = p.texte;
+        carte.append(nom, date, texte);
+        if (utilisateur && p.auteur_id === utilisateur.id) {
+          const b = document.createElement("button");
+          b.className = "secondaire";
+          b.textContent = "Supprimer";
+          b.onclick = async () => {
+            await client.from("publications").delete().eq("id", p.id);
+            charger();
+          };
+          carte.append(b);
+        }
+        $("liste").append(carte);
+      });
+    }
+
+    $("formpub").onsubmit = async (e) => {
+      e.preventDefault();
+      const { error } = await client.from("publications").insert({
+        texte: $("texte").value,
+        auteur_nom: utilisateur.user_metadata.nom || "Anonyme"
+      });
+      if (error) { $("message").textContent = "Erreur : " + error.message; return; }
+      $("texte").value = "";
+      $("message").textContent = "";
+      charger();
+    };
+
     client.auth.onAuthStateChange((evenement, session) => {
+      utilisateur = session ? session.user : null;
       $("visiteur").hidden = !!session;
       $("accueil").hidden = !session;
       if (session) {
         $("bienvenue").textContent = "Bienvenue " + (session.user.user_metadata.nom || "") + " !";
         $("message").textContent = "";
+        setTimeout(charger, 0);
       }
     });
   </script>
 </body>
-</html>
+  </html>
