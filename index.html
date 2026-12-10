@@ -18,6 +18,7 @@
     .carte small { color: #475569; display: block; margin-bottom: 6px; }
     .carte img { width: 100%; border-radius: 10px; margin-top: 10px; }
     .carte button { width: auto; padding: 8px 14px; margin: 8px 0 0; font-size: 14px; }
+    .signaler { border: 0; background: none; color: #475569; text-decoration: underline; padding-left: 0; }
   </style>
 </head>
 <body>
@@ -102,6 +103,18 @@
       });
     }
 
+    async function signaler(p) {
+      const motif = prompt("Pourquoi signaler ? (arnaque, insulte, photo volée, contenu choquant, autre)");
+      if (motif === null) return;
+      const { error } = await client.from("signalements").insert({
+        publication_id: p.id,
+        motif: motif.trim().slice(0, 200) || "Autre"
+      });
+      if (error && error.code === "23505") $("message").textContent = "Tu as déjà signalé cette publication.";
+      else if (error) $("message").textContent = "Erreur : " + error.message;
+      else $("message").textContent = "Merci, ton signalement a été envoyé.";
+    }
+
     async function charger() {
       const { data, error } = await client.from("publications")
         .select("*").order("cree_le", { ascending: false }).limit(50);
@@ -136,6 +149,12 @@
             charger();
           };
           carte.append(b);
+        } else if (utilisateur) {
+          const s = document.createElement("button");
+          s.className = "signaler";
+          s.textContent = "Signaler";
+          s.onclick = () => signaler(p);
+          carte.append(s);
         }
         $("liste").append(carte);
       });
@@ -184,4 +203,4 @@
     });
   </script>
 </body>
-  </html>
+</html>
