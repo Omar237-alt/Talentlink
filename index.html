@@ -18,7 +18,11 @@
     .carte small { color: #475569; display: block; margin-bottom: 6px; }
     .carte img { width: 100%; border-radius: 10px; margin-top: 10px; }
     .carte button { width: auto; padding: 8px 14px; margin: 8px 0 0; font-size: 14px; }
+    .barre { display: flex; gap: 8px; flex-wrap: wrap; }
     .signaler { border: 0; background: none; color: #475569; text-decoration: underline; padding-left: 0; }
+    .com { background: #F1F5F9; border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 15px; }
+    .com b { font-size: 14px; display: block; }
+    .coms input { margin: 10px 0 0; padding: 10px; }
   </style>
 </head>
 <body>
@@ -55,8 +59,15 @@
       "sb_publishable_IdLq0lzBWn-ocJ0zzQwiFg_hkmKNOee"
     );
     const $ = (id) => document.getElementById(id);
+    const el = (tag, classe, texte) => {
+      const e = document.createElement(tag);
+      if (classe) e.className = classe;
+      if (texte !== undefined) e.textContent = texte;
+      return e;
+    };
     let connexion = false;
     let utilisateur = null;
+    const ouverts = new Set();
 
     $("changer").onclick = () => {
       connexion = !connexion;
@@ -119,28 +130,54 @@
       const { data, error } = await client.from("publications")
         .select("*").order("cree_le", { ascending: false }).limit(50);
       if (error) { $("message").textContent = "Erreur : " + error.message; return; }
+      const ids = data.map((p) => p.id);
+      let likes = [], coms = [];
+      if (ids.length) {
+        const [l, c] = await Promise.all([
+          client.from("likes").select("publication_id,user_id").in("publication_id", ids),
+          client.from("commentaires").select("*").in("publication_id", ids)
+            .order("cree_le", { ascending: true })
+        ]);
+        likes = l.data || [];
+        coms = c.data || [];
+      }
       $("liste").textContent = "";
       data.forEach((p) => {
-        const carte = document.createElement("div");
-        carte.className = "carte";
-        const nom = document.createElement("b");
-        nom.textContent = p.auteur_nom;
-        const date = document.createElement("small");
-        date.textContent = new Date(p.cree_le).toLocaleString("fr-FR");
-        const texte = document.createElement("div");
-        texte.textContent = p.texte;
-        carte.append(nom, date, texte);
+        const mesLikes = likes.filter((l) => l.publication_id === p.id);
+        const jaime = utilisateur && mesLikes.some((l) => l.user_id === utilisateur.id);
+        const mesComs = coms.filter((c) => c.publication_id === p.id);
+
+        const carte = el("div", "carte");
+        carte.append(
+          el("b", null, p.auteur_nom),
+          el("small", null, new Date(p.cree_le).toLocaleString("fr-FR")),
+          el("div", null, p.texte)
+        );
         if (p.image_url) {
-          const img = document.createElement("img");
+          const img = el("img");
           img.src = p.image_url;
           img.loading = "lazy";
           img.alt = "Photo de " + p.auteur_nom;
           carte.append(img);
         }
+
+        const barre = el("div", "barre");
+        const bLike = el("button", jaime ? "" : "secondaire", "J'aime (" + mesLikes.length + ")");
+        bLike.onclick = async () => {
+          bLike.disabled = true;
+          if (jaime) {
+            await client.from("likes").delete()
+              .eq("publication_id", p.id).eq("user_id", utilisateur.id);
+          } else {
+            await client.from("likes").insert({ publication_id: p.id });
+          }
+          charger();
+        };
+        const bCom = el("button", "secondaire", "Commenter (" + mesComs.length + ")");
+        barre.append(bLike, bCom);
+
         if (utilisateur && p.auteur_id === utilisateur.id) {
-          const b = document.createElement("button");
-          b.className = "secondaire";
-          b.textContent = "Supprimer";
+          const b = el("button", "secondaire", "Supprimer");
           b.onclick = async () => {
             await client.from("publications").delete().eq("id", p.id);
             if (p.image_url && p.image_url.includes("/photos/")) {
@@ -148,14 +185,61 @@
             }
             charger();
           };
-          carte.append(b);
+          barre.append(b);
         } else if (utilisateur) {
-          const s = document.createElement("button");
-          s.className = "signaler";
-          s.textContent = "Signaler";
+          const s = el("button", "signaler", "Signaler");
           s.onclick = () => signaler(p);
-          carte.append(s);
+          barre.append(s);
         }
+        carte.append(barre);
+
+        const zone = el("div", "coms");
+        zone.hidden = !ouverts.has(p.id);
+        mesComs.forEach((c) => {
+          const bloc = el("div", "com");
+          bloc.append(el("b", null, c.auteur_nom), el("span", null, c.texte));
+          if (utilisateur && c.auteur_id === utilisateur.id) {
+            const x = el("button", "signaler", "Supprimer");
+            x.onclick = async () => {
+              await client.from("commentaires").delete().eq("id", c.id);
+              charger();
+            };
+            bloc.append(x);
+          }
+          zone.append(bloc);
+        });
+        const f = el("form");
+        const champ = el("input");
+        champ.type = "text";
+        champ.maxLength = 500;
+        champ.placeholder = "Écris un commentaire...";
+        champ.required = true;
+        const envoyer = el("button", null, "Envoyer");
+        f.append(champ, envoyer);
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          envoyer.disabled = true;
+          const { error: errCom } = await client.from("commentaires").insert({
+            publication_id: p.id,
+            texte: champ.value,
+            auteur_nom: utilisateur.user_metadata.nom || "Anonyme"
+          });
+          if (errCom) {
+            $("message").textContent = "Erreur : " + errCom.message;
+            envoyer.disabled = false;
+            return;
+          }
+          ouverts.add(p.id);
+          charger();
+        };
+        zone.append(f);
+        carte.append(zone);
+
+        bCom.onclick = () => {
+          zone.hidden = !zone.hidden;
+          if (zone.hidden) ouverts.delete(p.id); else ouverts.add(p.id);
+        };
+
         $("liste").append(carte);
       });
     }
@@ -203,4 +287,4 @@
     });
   </script>
 </body>
-</html>
+  </html>
