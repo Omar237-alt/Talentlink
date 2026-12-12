@@ -162,7 +162,7 @@
         }
 
         const barre = el("div", "barre");
-        const bLike = el("button", jaime ? "" : "secondaire", "J'aime (" + mesLikes.length + ")");
+        const bLike = el("button", jaime ? "" : "secondaire", "👌🏾 (" + mesLikes.length + ")");
         bLike.onclick = async () => {
           bLike.disabled = true;
           if (jaime) {
@@ -188,103 +188,4 @@
           barre.append(b);
         } else if (utilisateur) {
           const s = el("button", "signaler", "Signaler");
-          s.onclick = () => signaler(p);
-          barre.append(s);
-        }
-        carte.append(barre);
-
-        const zone = el("div", "coms");
-        zone.hidden = !ouverts.has(p.id);
-        mesComs.forEach((c) => {
-          const bloc = el("div", "com");
-          bloc.append(el("b", null, c.auteur_nom), el("span", null, c.texte));
-          if (utilisateur && c.auteur_id === utilisateur.id) {
-            const x = el("button", "signaler", "Supprimer");
-            x.onclick = async () => {
-              await client.from("commentaires").delete().eq("id", c.id);
-              charger();
-            };
-            bloc.append(x);
-          }
-          zone.append(bloc);
-        });
-        const f = el("form");
-        const champ = el("input");
-        champ.type = "text";
-        champ.maxLength = 500;
-        champ.placeholder = "Écris un commentaire...";
-        champ.required = true;
-        const envoyer = el("button", null, "Envoyer");
-        f.append(champ, envoyer);
-        f.onsubmit = async (e) => {
-          e.preventDefault();
-          envoyer.disabled = true;
-          const { error: errCom } = await client.from("commentaires").insert({
-            publication_id: p.id,
-            texte: champ.value,
-            auteur_nom: utilisateur.user_metadata.nom || "Anonyme"
-          });
-          if (errCom) {
-            $("message").textContent = "Erreur : " + errCom.message;
-            envoyer.disabled = false;
-            return;
-          }
-          ouverts.add(p.id);
-          charger();
-        };
-        zone.append(f);
-        carte.append(zone);
-
-        bCom.onclick = () => {
-          zone.hidden = !zone.hidden;
-          if (zone.hidden) ouverts.delete(p.id); else ouverts.add(p.id);
-        };
-
-        $("liste").append(carte);
-      });
-    }
-
-    $("formpub").onsubmit = async (e) => {
-      e.preventDefault();
-      $("boutonpub").disabled = true;
-      $("message").textContent = "Envoi en cours...";
-      try {
-        let image_url = null;
-        const fichier = $("photo").files[0];
-        if (fichier) {
-          const blob = await reduire(fichier);
-          const chemin = utilisateur.id + "/" + Date.now() + ".jpg";
-          const { error: errEnvoi } = await client.storage.from("photos")
-            .upload(chemin, blob, { contentType: "image/jpeg" });
-          if (errEnvoi) throw errEnvoi;
-          image_url = client.storage.from("photos").getPublicUrl(chemin).data.publicUrl;
-        }
-        const { error } = await client.from("publications").insert({
-          texte: $("texte").value,
-          auteur_nom: utilisateur.user_metadata.nom || "Anonyme",
-          image_url
-        });
-        if (error) throw error;
-        $("texte").value = "";
-        $("photo").value = "";
-        $("message").textContent = "";
-        charger();
-      } catch (err) {
-        $("message").textContent = "Erreur : " + err.message;
-      }
-      $("boutonpub").disabled = false;
-    };
-
-    client.auth.onAuthStateChange((evenement, session) => {
-      utilisateur = session ? session.user : null;
-      $("visiteur").hidden = !!session;
-      $("accueil").hidden = !session;
-      if (session) {
-        $("bienvenue").textContent = "Bienvenue " + (session.user.user_metadata.nom || "") + " !";
-        $("message").textContent = "";
-        setTimeout(charger, 0);
-      }
-    });
-  </script>
-</body>
-  </html>
+          s.onclick =
